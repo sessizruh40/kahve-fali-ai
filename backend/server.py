@@ -112,69 +112,104 @@ def validate_and_process_image(base64_image: str) -> Image.Image:
 
 async def analyze_fortune_with_gemini(image: Image.Image) -> str:
     """
-    Analyze coffee cup image with Gemini 2.0 Flash
+    Analyze coffee cup image with Gemini 2.5 Flash
     Returns Turkish fortune reading
     """
-    try:
-        # Initialize Gemini model (using stable production model)
-        model = genai.GenerativeModel('gemini-2.5-flash')
-        
-        # System prompt for Turkish coffee fortune reading
-        prompt = """Sen geleneksel Türk kahve falı yorumcususun. 
-        Fincan içindeki şekilleri dikkatle analiz edip, geleneksel mistik tarzla modern pozitif yaklaşımı harmanlayarak detaylı Türkçe fal yorumları yaparsın.
-        
-        Yorum yaparken:
-        - Fincan içindeki şekilleri detaylıca tanımla (kuş, kalp, çiçek, yol, vb.)
-        - Her şeklin geleneksel anlamını açıkla
-        - Geçmiş, şimdi ve gelecek ile ilgili yorumlar yap
-        - Aşk, iş, sağlık, aile konularında yorumlar ekle
-        - Pozitif ve umut verici bir ton kullan
-        - Türkçe karakterleri doğru kullan (ş, ğ, ı, ö, ü, ç)
-        
-        Yanıtını şu formatta ver:
-        
-        🔮 KAHVE FALI YORUMU
-        
-        📸 FİNCAN ANALİZİ:
-        [Fincan içinde gördüğün şekilleri detaylı anlat]
-        
-        ⏮️ GEÇMİŞ:
-        [Geçmişle ilgili yorumlar]
-        
-        ⏸️ ŞİMDİ:
-        [Şimdiki zamanla ilgili yorumlar]
-        
-        ⏭️ GELECEK:
-        [Gelecekle ilgili yorumlar]
-        
-        💝 AŞIK VE İLİŞKİLER:
-        [Aşk hayatı ile ilgili yorumlar]
-        
-        💼 İŞ VE KARİYER:
-        [İş hayatı ile ilgili yorumlar]
-        
-        🌟 GENEL YORUM:
-        [Genel değerlendirme ve tavsiyeler]
-        
-        Bu kahve fincanını analiz et ve detaylı bir Türkçe fal yorumu yap."""
-        
-        # Generate fortune reading
-        response = model.generate_content([prompt, image])
-        
-        if not response or not response.text:
-            raise Exception("Gemini API'den yanıt alınamadı")
-        
-        fortune_text = response.text.strip()
-        logger.info(f"Fortune generated successfully: {len(fortune_text)} characters")
-        
-        return fortune_text
-        
-    except Exception as e:
-        logger.error(f"Gemini API error: {str(e)}")
-        raise HTTPException(
-            status_code=500, 
-            detail=f"Fal analizi sırasında hata oluştu: {str(e)}"
-        )
+    max_retries = 2
+    retry_count = 0
+    
+    while retry_count < max_retries:
+        try:
+            # Initialize Gemini model (using stable production model)
+            model = genai.GenerativeModel('gemini-2.5-flash')
+            
+            # System prompt for Turkish coffee fortune reading
+            prompt = """Sen geleneksel Türk kahve falı yorumcususun. 
+            Fincan içindeki şekilleri dikkatle analiz edip, geleneksel mistik tarzla modern pozitif yaklaşımı harmanlayarak detaylı Türkçe fal yorumları yaparsın.
+            
+            ÖNEMLİ: Yanıtını SADECE düz metin olarak ver. JSON, kod bloğu veya özel format kullanma.
+            
+            Yorum yaparken:
+            - Fincan içindeki şekilleri detaylıca tanımla (kuş, kalp, çiçek, yol, vb.)
+            - Her şeklin geleneksel anlamını açıkla
+            - Geçmiş, şimdi ve gelecek ile ilgili yorumlar yap
+            - Aşk, iş, sağlık, aile konularında yorumlar ekle
+            - Pozitif ve umut verici bir ton kullan
+            - Türkçe karakterleri doğru kullan (ş, ğ, ı, ö, ü, ç)
+            
+            Yanıtını şu formatta ver:
+            
+            🔮 KAHVE FALI YORUMU
+            
+            📸 FİNCAN ANALİZİ:
+            [Fincan içinde gördüğün şekilleri detaylı anlat]
+            
+            ⏮️ GEÇMİŞ:
+            [Geçmişle ilgili yorumlar]
+            
+            ⏸️ ŞİMDİ:
+            [Şimdiki zamanla ilgili yorumlar]
+            
+            ⏭️ GELECEK:
+            [Gelecekle ilgili yorumlar]
+            
+            💝 AŞIK VE İLİŞKİLER:
+            [Aşk hayatı ile ilgili yorumlar]
+            
+            💼 İŞ VE KARİYER:
+            [İş hayatı ile ilgili yorumlar]
+            
+            🌟 GENEL YORUM:
+            [Genel değerlendirme ve tavsiyeler]
+            
+            Bu kahve fincanını analiz et ve detaylı bir Türkçe fal yorumu yap."""
+            
+            # Generate fortune reading
+            response = model.generate_content([prompt, image])
+            
+            if not response or not response.text:
+                logger.warning(f"Empty response from Gemini API (attempt {retry_count + 1}/{max_retries})")
+                retry_count += 1
+                continue
+            
+            fortune_text = response.text.strip()
+            
+            # Validate response - make sure it's not JSON or code
+            if fortune_text.startswith('{') or fortune_text.startswith('['):
+                logger.warning(f"Gemini returned JSON format (attempt {retry_count + 1}/{max_retries})")
+                retry_count += 1
+                continue
+                
+            if fortune_text.startswith('```'):
+                logger.warning(f"Gemini returned code block (attempt {retry_count + 1}/{max_retries})")
+                # Try to extract text from code block
+                lines = fortune_text.split('\n')
+                if len(lines) > 2:
+                    fortune_text = '\n'.join(lines[1:-1]).strip()
+            
+            # Make sure we have substantial content
+            if len(fortune_text) < 200:
+                logger.warning(f"Response too short: {len(fortune_text)} chars (attempt {retry_count + 1}/{max_retries})")
+                retry_count += 1
+                continue
+            
+            logger.info(f"Fortune generated successfully: {len(fortune_text)} characters")
+            return fortune_text
+            
+        except Exception as e:
+            logger.error(f"Gemini API error (attempt {retry_count + 1}/{max_retries}): {str(e)}")
+            retry_count += 1
+            if retry_count >= max_retries:
+                raise HTTPException(
+                    status_code=500, 
+                    detail=f"Fal analizi sırasında hata oluştu. Lütfen tekrar deneyin."
+                )
+    
+    # If we exhausted retries
+    raise HTTPException(
+        status_code=500, 
+        detail="Fal analizi tamamlanamadı. Lütfen tekrar deneyin."
+    )
 
 
 # API Endpoints
