@@ -105,7 +105,7 @@
 user_problem_statement: "Türkçe dil destekli Google Gemini yapay zeka destekli kahve falı uygulaması. Kullanıcı kahve fincanı fotoğrafını yükleyebilir/çekebilir, AI fincanı analiz ederek Türkçe fal yorumu üretir. Fal Bak, Geçmiş ve Paylaşım özellikleri var."
 
 backend:
-  - task: "Gemini 2.0 Flash entegrasyonu ile görsel analiz ve Türkçe fal üretimi"
+  - task: "Gemini 2.5 Flash entegrasyonu ile görsel analiz ve Türkçe fal üretimi"
     implemented: true
     working: true
     file: "/app/backend/server.py"
@@ -119,6 +119,9 @@ backend:
       - working: true
         agent: "testing"
         comment: "✅ BAŞARILI TEST: Gemini 2.0 Flash AI entegrasyonu tamamen çalışıyor. Gerçek kahve fincanı görseli (kalp, kuş, yol şekilleri içeren) gönderildi ve 1985 karakter uzunluğunda detaylı Türkçe fal yorumu alındı. AI, structured format (🔮, 📸, ⏮️, ⏸️, ⏭️, 💝, 💼, 🌟) kullanarak geleneksel Türk kahve falı tarzında geçmiş-şimdi-gelecek, aşk-iş yorumları üretiyor. MongoDB'ye kayıt başarılı."
+      - working: true
+        agent: "testing"
+        comment: "✅ PRODUCTION TEST BAŞARILI: Backend artık direkt Google Gemini API kullanıyor (emergentintegrations yerine). Gemini model hatası düzeltildi (gemini-2.0-flash-exp → gemini-2.5-flash). Test sonuçları: Health check ✅ (version 1.0.0), Fortune creation ✅ (4399 karakter detaylı Türkçe fal, 16.25s), MongoDB CRUD operasyonları ✅. Tüm endpoints production-ready. google-generativeai kütüphanesi deprecated ama fonksiyonel."
   
   - task: "Fal geçmişi kaydetme ve listeleme"
     implemented: true
@@ -260,3 +263,5 @@ agent_communication:
     message: "Frontend testleri başlatılıyor. Kullanıcı talebi: UI/UX kontrollerini tamamla, tüm ekranların düzgün çalıştığını doğrula. Test edilecekler: 1) Tab navigation (Fal Bak <-> Geçmiş), 2) Mock görsel ile foto yükleme simülasyonu, 3) Fal baktırma akışı ve loading state, 4) Fal sonuç ekranı ve paylaşım butonları, 5) Geçmiş sekmesi - fal listesi, expand/collapse, 6) Silme butonu ve onay dialog. Mobil boyutlarda test et (390x844 - iPhone). Web preview URL: https://kahve-falcilik.preview.emergentagent.com"
   - agent: "testing"
     message: "✅ TÜM BACKEND TESTLER BAŞARILI! Gemini 2.0 Flash AI entegrasyonu mükemmel çalışıyor. Gerçek görsel analizi yaparak 1700+ karakter uzunluğunda structured Türkçe fal yorumları üretiyor (🔮, 📸, ⏮️, ⏸️, ⏭️, 💝, 💼, 🌟 emojili format). MongoDB CRUD operasyonları %100 fonksiyonel. Health check, fortune creation, listing, individual get, delete ve delete verification - hepsi başarılı. Backend hazır, frontend test edilebilir."
+  - agent: "testing"
+    message: "🎯 PRODUCTION BACKEND TEST TAMAMLANDI: Direkt Google Gemini API entegrasyonu (emergentintegrations değil) doğrulandı. Başlangıçta model hatası vardı (gemini-2.0-flash-exp bulunamadı) - gemini-2.5-flash'e güncellendi ve düzeltildi. 5/5 test başarılı: ✅ Health check (v1.0.0), ✅ Fortune creation (4399 kar Türkçe fal), ✅ History listing, ✅ Individual fetch, ✅ Deletion. GEMINI_API_KEY backend environment'ta güvenli. google-generativeai kütüphanesi deprecated uyarısı var ama fonksiyonel. Backend production-ready!"

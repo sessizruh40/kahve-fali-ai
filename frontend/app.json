@@ -13,7 +13,8 @@
       "infoPlist": {
         "NSCameraUsageDescription": "Kahve fincanı fotoğrafı çekmek için kamera gerekli",
         "NSPhotoLibraryUsageDescription": "Kahve fincanı fotoğrafı seçmek için galeri erişimi gerekli"
-      }
+      },
+      "bundleIdentifier": "com.anonymous.kahvefaliai"
     },
     "android": {
       "adaptiveIcon": {
@@ -22,11 +23,13 @@
       },
       "edgeToEdgeEnabled": true,
       "permissions": [
-        "CAMERA",
-        "READ_EXTERNAL_STORAGE",
-        "WRITE_EXTERNAL_STORAGE",
-        "READ_MEDIA_IMAGES"
-      ]
+        "android.permission.CAMERA",
+        "android.permission.READ_EXTERNAL_STORAGE",
+        "android.permission.WRITE_EXTERNAL_STORAGE",
+        "android.permission.READ_MEDIA_IMAGES",
+        "android.permission.RECORD_AUDIO"
+      ],
+      "package": "com.anonymous.kahvefaliai"
     },
     "web": {
       "bundler": "metro",
@@ -54,6 +57,12 @@
     ],
     "experiments": {
       "typedRoutes": true
+    },
+    "extra": {
+      "router": {},
+      "eas": {
+        "projectId": "0c579ba3-b91c-4fd6-8548-e2e5129e4bf9"
+      }
     }
   }
 }

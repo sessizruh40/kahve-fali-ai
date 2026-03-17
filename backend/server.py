@@ -1,3 +1,7 @@
+"""
+Kahve Falı AI - Production Backend
+Google Gemini 2.0 Flash ile Türkçe kahve falı analizi
+"""
 from fastapi import FastAPI, APIRouter, HTTPException
 from dotenv import load_dotenv
 from starlette.middleware.cors import CORSMiddleware
@@ -10,116 +14,197 @@ from typing import List, Optional
 import uuid
 from datetime import datetime
 import base64
-from emergentintegrations.llm.chat import LlmChat, UserMessage, ImageContent
+from io import BytesIO
+from PIL import Image
+import google.generativeai as genai
 
-
+# Load environment variables
 ROOT_DIR = Path(__file__).parent
 load_dotenv(ROOT_DIR / '.env')
 
+# Configuration
+MONGO_URL = os.environ.get('MONGO_URL', 'mongodb://localhost:27017')
+DB_NAME = os.environ.get('DB_NAME', 'kahve_fali_db')
+GEMINI_API_KEY = os.environ.get('GEMINI_API_KEY')
+
+if not GEMINI_API_KEY:
+    raise ValueError("GEMINI_API_KEY environment variable is required")
+
+# Initialize Gemini
+genai.configure(api_key=GEMINI_API_KEY)
+
 # MongoDB connection
-mongo_url = os.environ.get('MONGO_URL', 'mongodb://localhost:27017')
-client = AsyncIOMotorClient(mongo_url)
-db = client[os.environ.get('DB_NAME', 'test_database')]
+client = AsyncIOMotorClient(MONGO_URL)
+db = client[DB_NAME]
 
-# Emergent LLM Key
-EMERGENT_LLM_KEY = os.environ.get('EMERGENT_LLM_KEY', 'sk-emergent-989131fD726D824F01')
+# Create the main app
+app = FastAPI(
+    title="Kahve Falı AI API",
+    description="Google Gemini 2.0 Flash ile Türkçe kahve falı analizi",
+    version="1.0.0"
+)
 
-# Create the main app without a prefix
-app = FastAPI()
-
-# Create a router with the /api prefix
+# Create API router
 api_router = APIRouter(prefix="/api")
 
+# Configure logging
+logging.basicConfig(
+    level=logging.INFO,
+    format='%(asctime)s - %(name)s - %(levelname)s - %(message)s'
+)
+logger = logging.getLogger(__name__)
 
-# Define Models
+
+# Pydantic Models
 class FortuneRequest(BaseModel):
-    image_base64: str
+    """Request model for fortune analysis"""
+    image_base64: str = Field(..., description="Base64 encoded coffee cup image")
+
     
 class FortuneResponse(BaseModel):
+    """Response model for fortune analysis"""
     id: str
     fortune_text: str
     image_base64: str
     created_at: datetime
     
+    
 class FortuneHistory(BaseModel):
+    """Fortune history model"""
     id: str
     fortune_text: str
     image_base64: str
     created_at: datetime
 
 
+# Helper Functions
+def validate_and_process_image(base64_image: str) -> Image.Image:
+    """
+    Validate and process base64 image
+    Returns PIL Image object
+    """
+    try:
+        # Remove data URL prefix if present
+        if ',' in base64_image:
+            base64_image = base64_image.split(',')[1]
+        
+        # Decode base64
+        image_data = base64.b64decode(base64_image)
+        
+        # Open with PIL
+        image = Image.open(BytesIO(image_data))
+        
+        # Validate format
+        if image.format not in ['JPEG', 'PNG', 'WEBP']:
+            raise ValueError(f"Unsupported image format: {image.format}")
+        
+        # Convert to RGB if needed
+        if image.mode != 'RGB':
+            image = image.convert('RGB')
+        
+        logger.info(f"Image processed successfully: {image.size}, {image.format}")
+        return image
+        
+    except Exception as e:
+        logger.error(f"Image processing error: {str(e)}")
+        raise HTTPException(status_code=400, detail=f"Geçersiz görsel formatı: {str(e)}")
+
+
+async def analyze_fortune_with_gemini(image: Image.Image) -> str:
+    """
+    Analyze coffee cup image with Gemini 2.0 Flash
+    Returns Turkish fortune reading
+    """
+    try:
+        # Initialize Gemini model (using stable production model)
+        model = genai.GenerativeModel('gemini-2.5-flash')
+        
+        # System prompt for Turkish coffee fortune reading
+        prompt = """Sen geleneksel Türk kahve falı yorumcususun. 
+        Fincan içindeki şekilleri dikkatle analiz edip, geleneksel mistik tarzla modern pozitif yaklaşımı harmanlayarak detaylı Türkçe fal yorumları yaparsın.
+        
+        Yorum yaparken:
+        - Fincan içindeki şekilleri detaylıca tanımla (kuş, kalp, çiçek, yol, vb.)
+        - Her şeklin geleneksel anlamını açıkla
+        - Geçmiş, şimdi ve gelecek ile ilgili yorumlar yap
+        - Aşk, iş, sağlık, aile konularında yorumlar ekle
+        - Pozitif ve umut verici bir ton kullan
+        - Türkçe karakterleri doğru kullan (ş, ğ, ı, ö, ü, ç)
+        
+        Yanıtını şu formatta ver:
+        
+        🔮 KAHVE FALI YORUMU
+        
+        📸 FİNCAN ANALİZİ:
+        [Fincan içinde gördüğün şekilleri detaylı anlat]
+        
+        ⏮️ GEÇMİŞ:
+        [Geçmişle ilgili yorumlar]
+        
+        ⏸️ ŞİMDİ:
+        [Şimdiki zamanla ilgili yorumlar]
+        
+        ⏭️ GELECEK:
+        [Gelecekle ilgili yorumlar]
+        
+        💝 AŞIK VE İLİŞKİLER:
+        [Aşk hayatı ile ilgili yorumlar]
+        
+        💼 İŞ VE KARİYER:
+        [İş hayatı ile ilgili yorumlar]
+        
+        🌟 GENEL YORUM:
+        [Genel değerlendirme ve tavsiyeler]
+        
+        Bu kahve fincanını analiz et ve detaylı bir Türkçe fal yorumu yap."""
+        
+        # Generate fortune reading
+        response = model.generate_content([prompt, image])
+        
+        if not response or not response.text:
+            raise Exception("Gemini API'den yanıt alınamadı")
+        
+        fortune_text = response.text.strip()
+        logger.info(f"Fortune generated successfully: {len(fortune_text)} characters")
+        
+        return fortune_text
+        
+    except Exception as e:
+        logger.error(f"Gemini API error: {str(e)}")
+        raise HTTPException(
+            status_code=500, 
+            detail=f"Fal analizi sırasında hata oluştu: {str(e)}"
+        )
+
+
+# API Endpoints
 @api_router.get("/")
 async def root():
-    return {"message": "Kahve Falı AI - Backend çalışıyor"}
+    """Health check endpoint"""
+    return {
+        "message": "Kahve Falı AI - Backend API",
+        "version": "1.0.0",
+        "status": "healthy"
+    }
 
 
 @api_router.post("/fortune", response_model=FortuneResponse)
 async def create_fortune(request: FortuneRequest):
     """
-    Kahve fincanı görselini analiz edip Türkçe fal yorumu üretir
+    Analyze coffee cup image and generate Turkish fortune reading
+    
+    - **image_base64**: Base64 encoded coffee cup image (JPEG/PNG/WEBP)
+    
+    Returns fortune reading with ID and timestamp
     """
     try:
-        # Unique session ID for this fortune
-        session_id = str(uuid.uuid4())
+        logger.info("Fortune analysis request received")
         
-        # Initialize Gemini chat with vision capabilities
-        chat = LlmChat(
-            api_key=EMERGENT_LLM_KEY,
-            session_id=session_id,
-            system_message="""Sen geleneksel Türk kahve falı yorumcususun. 
-            Fincan içindeki şekilleri dikkatle analiz edip, geleneksel mistik tarzla modern pozitif yaklaşımı harmanlayarak detaylı Türkçe fal yorumları yaparsın.
-            
-            Yorum yaparken:
-            - Fincan içindeki şekilleri detaylıca tanımla (kuş, kalp, çiçek, yol, vb.)
-            - Her şeklin geleneksel anlamını açıkla
-            - Geçmiş, şimdi ve gelecek ile ilgili yorumlar yap
-            - Aşk, iş, sağlık, aile konularında yorumlar ekle
-            - Pozitif ve umut verici bir ton kullan
-            - Türkçe karakterleri doğru kullan (ş, ğ, ı, ö, ü, ç)
-            
-            Yanıtını şu formatta ver:
-            
-            🔮 KAHVE FALI YORUMU
-            
-            📸 FİNCAN ANALİZİ:
-            [Fincan içinde gördüğün şekilleri detaylı anlat]
-            
-            ⏮️ GEÇMİŞ:
-            [Geçmişle ilgili yorumlar]
-            
-            ⏸️ ŞİMDİ:
-            [Şimdiki zamanla ilgili yorumlar]
-            
-            ⏭️ GELECEK:
-            [Gelecekle ilgili yorumlar]
-            
-            💝 AŞK VE İLİŞKİLER:
-            [Aşk hayatı ile ilgili yorumlar]
-            
-            💼 İŞ VE KARİYER:
-            [İş hayatı ile ilgili yorumlar]
-            
-            🌟 GENEL YORUM:
-            [Genel değerlendirme ve tavsiyeler]
-            """
-        )
+        # Validate and process image
+        image = validate_and_process_image(request.image_base64)
         
-        # Use Gemini 2.0 Flash model
-        chat.with_model("gemini", "gemini-2.0-flash")
-        
-        # Create image content from base64
-        image_content = ImageContent(
-            image_base64=request.image_base64
-        )
-        
-        # Create message with image
-        user_message = UserMessage(
-            text="Bu kahve fincanını analiz et ve detaylı bir Türkçe fal yorumu yap.",
-            file_contents=[image_content]
-        )
-        
-        # Get fortune reading from Gemini
-        fortune_text = await chat.send_message(user_message)
+        # Analyze with Gemini
+        fortune_text = await analyze_fortune_with_gemini(image)
         
         # Create fortune document
         fortune_id = str(uuid.uuid4())
@@ -130,81 +215,116 @@ async def create_fortune(request: FortuneRequest):
             "created_at": datetime.utcnow()
         }
         
-        # Save to database
+        # Save to MongoDB
         await db.fortunes.insert_one(fortune_doc)
+        logger.info(f"Fortune saved to database: {fortune_id}")
         
         return FortuneResponse(**fortune_doc)
         
+    except HTTPException:
+        raise
     except Exception as e:
-        logger.error(f"Fortune generation error: {str(e)}")
-        raise HTTPException(status_code=500, detail=f"Fal oluşturulurken hata: {str(e)}")
+        logger.error(f"Fortune creation error: {str(e)}")
+        raise HTTPException(
+            status_code=500, 
+            detail=f"Fal oluşturulurken hata: {str(e)}"
+        )
 
 
 @api_router.get("/fortunes", response_model=List[FortuneHistory])
 async def get_fortune_history():
     """
-    Kullanıcının geçmiş fal yorumlarını getirir (son 20)
+    Get fortune history (last 20 readings)
+    
+    Returns list of fortune readings sorted by date (newest first)
     """
     try:
         fortunes = await db.fortunes.find().sort("created_at", -1).limit(20).to_list(20)
+        logger.info(f"Fortune history retrieved: {len(fortunes)} items")
         return [FortuneHistory(**fortune) for fortune in fortunes]
+        
     except Exception as e:
         logger.error(f"Error fetching fortune history: {str(e)}")
-        raise HTTPException(status_code=500, detail=f"Fal geçmişi alınırken hata: {str(e)}")
+        raise HTTPException(
+            status_code=500, 
+            detail=f"Fal geçmişi alınırken hata: {str(e)}"
+        )
 
 
 @api_router.get("/fortunes/{fortune_id}", response_model=FortuneResponse)
 async def get_fortune_by_id(fortune_id: str):
     """
-    Belirli bir fal yorumunu ID'ye göre getirir
+    Get specific fortune reading by ID
+    
+    - **fortune_id**: UUID of the fortune reading
     """
     try:
         fortune = await db.fortunes.find_one({"id": fortune_id})
         if not fortune:
             raise HTTPException(status_code=404, detail="Fal bulunamadı")
+        
+        logger.info(f"Fortune retrieved: {fortune_id}")
         return FortuneResponse(**fortune)
+        
     except HTTPException:
         raise
     except Exception as e:
         logger.error(f"Error fetching fortune: {str(e)}")
-        raise HTTPException(status_code=500, detail=f"Fal alınırken hata: {str(e)}")
+        raise HTTPException(
+            status_code=500, 
+            detail=f"Fal alınırken hata: {str(e)}"
+        )
 
 
 @api_router.delete("/fortunes/{fortune_id}")
 async def delete_fortune(fortune_id: str):
     """
-    Belirli bir falı siler
+    Delete specific fortune reading
+    
+    - **fortune_id**: UUID of the fortune reading to delete
     """
     try:
         result = await db.fortunes.delete_one({"id": fortune_id})
         if result.deleted_count == 0:
             raise HTTPException(status_code=404, detail="Fal bulunamadı")
-        return {"message": "Fal başarıyla silindi"}
+        
+        logger.info(f"Fortune deleted: {fortune_id}")
+        return {"message": "Fal başarıyla silindi", "id": fortune_id}
+        
     except HTTPException:
         raise
     except Exception as e:
         logger.error(f"Error deleting fortune: {str(e)}")
-        raise HTTPException(status_code=500, detail=f"Fal silinirken hata: {str(e)}")
+        raise HTTPException(
+            status_code=500, 
+            detail=f"Fal silinirken hata: {str(e)}"
+        )
 
 
-# Include the router in the main app
+# Include router in main app
 app.include_router(api_router)
 
-# Configure logging
-logging.basicConfig(
-    level=logging.INFO,
-    format='%(asctime)s - %(name)s - %(levelname)s - %(message)s'
-)
-logger = logging.getLogger(__name__)
-
+# CORS middleware
 app.add_middleware(
     CORSMiddleware,
     allow_credentials=True,
-    allow_origins=["*"],
+    allow_origins=["*"],  # In production, specify exact origins
     allow_methods=["*"],
     allow_headers=["*"],
 )
 
+
+# Lifecycle events
+@app.on_event("startup")
+async def startup_event():
+    """Application startup"""
+    logger.info("🚀 Kahve Falı AI Backend started")
+    logger.info(f"📊 Database: {DB_NAME}")
+    logger.info(f"🤖 AI Model: Gemini 2.5 Flash")
+
+
 @app.on_event("shutdown")
 async def shutdown_db_client():
+    """Cleanup on shutdown"""
     client.close()
+    logger.info("💤 Backend shutdown complete")
