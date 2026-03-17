@@ -9,10 +9,10 @@ import {
   ActivityIndicator,
   Alert,
   RefreshControl,
+  Share,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
-import * as Sharing from 'expo-sharing';
 
 const BACKEND_URL = process.env.EXPO_PUBLIC_BACKEND_URL;
 
@@ -89,15 +89,15 @@ export default function HistoryScreen() {
     try {
       const shareText = `🔮 Kahve Falı AI ile Falım\n\n${fortune.fortune_text}\n\n📱 Kahve Falı AI ile sen de falına bak!`;
       
-      if (await Sharing.isAvailableAsync()) {
-        await Sharing.shareAsync('', {
-          mimeType: 'text/plain',
-          dialogTitle: shareText,
-        });
+      await Share.share({
+        message: shareText,
+        title: 'Kahve Falım',
+      });
+    } catch (error: any) {
+      if (error.message !== 'User did not share') {
+        console.error('Share error:', error);
+        Alert.alert('Hata', 'Paylaşım sırasında bir hata oluştu.');
       }
-    } catch (error) {
-      console.error('Share error:', error);
-      Alert.alert('Hata', 'Paylaşım sırasında bir hata oluştu.');
     }
   };
 

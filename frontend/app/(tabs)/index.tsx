@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import {
   View,
   Text,
@@ -9,12 +9,13 @@ import {
   ActivityIndicator,
   Alert,
   Platform,
+  Animated,
+  Share,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import * as ImagePicker from 'expo-image-picker';
 import { Ionicons } from '@expo/vector-icons';
 import * as Sharing from 'expo-sharing';
-import * as FileSystem from 'expo-file-system';
 
 const BACKEND_URL = process.env.EXPO_PUBLIC_BACKEND_URL;
 
@@ -22,6 +23,48 @@ export default function FortuneScreen() {
   const [selectedImage, setSelectedImage] = useState<string | null>(null);
   const [fortuneResult, setFortuneResult] = useState<any>(null);
   const [loading, setLoading] = useState(false);
+  
+  // Animasyon değerleri
+  const spinValue = useState(new Animated.Value(0))[0];
+  const pulseValue = useState(new Animated.Value(1))[0];
+
+  // Fal bakılırken animasyon
+  useEffect(() => {
+    if (loading) {
+      // Dönme animasyonu
+      Animated.loop(
+        Animated.timing(spinValue, {
+          toValue: 1,
+          duration: 2000,
+          useNativeDriver: true,
+        })
+      ).start();
+
+      // Pulse animasyonu
+      Animated.loop(
+        Animated.sequence([
+          Animated.timing(pulseValue, {
+            toValue: 1.2,
+            duration: 800,
+            useNativeDriver: true,
+          }),
+          Animated.timing(pulseValue, {
+            toValue: 1,
+            duration: 800,
+            useNativeDriver: true,
+          }),
+        ])
+      ).start();
+    } else {
+      spinValue.setValue(0);
+      pulseValue.setValue(1);
+    }
+  }, [loading]);
+
+  const spin = spinValue.interpolate({
+    inputRange: [0, 1],
+    outputRange: ['0deg', '360deg'],
+  });
 
   // Kamera izni iste
   const requestCameraPermission = async () => {
@@ -132,28 +175,16 @@ export default function FortuneScreen() {
     try {
       const shareText = `🔮 Kahve Falı AI ile Falım\n\n${fortuneResult.fortune_text}\n\n📱 Kahve Falı AI ile sen de falına bak!`;
 
-      if (platform === 'whatsapp') {
-        await Sharing.shareAsync('', {
-          mimeType: 'text/plain',
-          dialogTitle: shareText,
-        });
-      } else if (platform === 'instagram') {
-        await Sharing.shareAsync('', {
-          mimeType: 'text/plain',
-          dialogTitle: shareText,
-        });
-      } else {
-        // Genel paylaşım
-        if (await Sharing.isAvailableAsync()) {
-          await Sharing.shareAsync('', {
-            mimeType: 'text/plain',
-            dialogTitle: shareText,
-          });
-        }
+      // React Native'in Share API'sini kullan (cross-platform)
+      await Share.share({
+        message: shareText,
+        title: 'Kahve Falım',
+      });
+    } catch (error: any) {
+      if (error.message !== 'User did not share') {
+        console.error('Share error:', error);
+        Alert.alert('Hata', 'Paylaşım sırasında bir hata oluştu.');
       }
-    } catch (error) {
-      console.error('Share error:', error);
-      Alert.alert('Hata', 'Paylaşım sırasında bir hata oluştu.');
     }
   };
 
@@ -170,20 +201,35 @@ export default function FortuneScreen() {
         <View style={styles.header}>
           <Ionicons name="cafe" size={40} color="#8B4513" />
           <Text style={styles.headerTitle}>Kahve Falı AI</Text>
-          <Text style={styles.headerSubtitle}>Gemini 2.0 Flash ile Türkçe Fal</Text>
         </View>
 
+        {/* Fal bakılıyor animasyonu */}
+        {loading && (
+          <View style={styles.loadingContainer}>
+            <Animated.View
+              style={{
+                transform: [{ rotate: spin }, { scale: pulseValue }],
+              }}
+            >
+              <Ionicons name="cafe" size={80} color="#8B4513" />
+            </Animated.View>
+            <Text style={styles.loadingText}>Falınız bakılıyor...</Text>
+            <Text style={styles.loadingSubtext}>Fincanınızdaki şekiller analiz ediliyor</Text>
+            <ActivityIndicator size="large" color="#8B4513" style={{ marginTop: 20 }} />
+          </View>
+        )}
+
         {/* İçerik */}
-        {!selectedImage && !fortuneResult && (
+        {!selectedImage && !fortuneResult && !loading && (
           <View style={styles.welcomeContainer}>
             <Ionicons name="images" size={80} color="#8B4513" />
-            <Text style={styles.welcomeText}>Kahve fincanınızın fotoğrafını çekin veya yükleyin</Text>
-            <Text style={styles.welcomeSubtext}>Yapay zeka detaylı fal yorumunuzu hazırlayacak</Text>
+            <Text style={styles.welcomeText}>Fincanınızdaki sırları keşfedin</Text>
+            <Text style={styles.welcomeSubtext}>Yapay zeka ile detaylı kahve falı yorumu</Text>
           </View>
         )}
 
         {/* Seçilen Fotoğraf */}
-        {selectedImage && !fortuneResult && (
+        {selectedImage && !fortuneResult && !loading && (
           <View style={styles.imagePreviewContainer}>
             <Image
               source={{ uri: `data:image/jpeg;base64,${selectedImage}` }}
@@ -211,29 +257,13 @@ export default function FortuneScreen() {
             {/* Paylaşım Butonları */}
             <View style={styles.shareContainer}>
               <Text style={styles.shareTitle}>Falını Paylaş</Text>
-              <View style={styles.shareButtons}>
-                <TouchableOpacity
-                  style={styles.shareButton}
-                  onPress={() => shareContent('whatsapp')}
-                >
-                  <Ionicons name="logo-whatsapp" size={28} color="#25D366" />
-                  <Text style={styles.shareButtonText}>WhatsApp</Text>
-                </TouchableOpacity>
-                <TouchableOpacity
-                  style={styles.shareButton}
-                  onPress={() => shareContent('instagram')}
-                >
-                  <Ionicons name="logo-instagram" size={28} color="#E4405F" />
-                  <Text style={styles.shareButtonText}>Instagram</Text>
-                </TouchableOpacity>
-                <TouchableOpacity
-                  style={styles.shareButton}
-                  onPress={() => shareContent()}
-                >
-                  <Ionicons name="share-social" size={28} color="#8B4513" />
-                  <Text style={styles.shareButtonText}>Diğer</Text>
-                </TouchableOpacity>
-              </View>
+              <TouchableOpacity
+                style={styles.shareMainButton}
+                onPress={() => shareContent()}
+              >
+                <Ionicons name="share-social" size={24} color="#FFF" />
+                <Text style={styles.shareMainButtonText}>Paylaş</Text>
+              </TouchableOpacity>
             </View>
 
             {/* Yeni Fal Butonu */}
@@ -389,18 +419,38 @@ const styles = StyleSheet.create({
     marginBottom: 15,
     textAlign: 'center',
   },
-  shareButtons: {
+  shareMainButton: {
+    backgroundColor: '#4ECDC4',
     flexDirection: 'row',
-    justifyContent: 'space-around',
-  },
-  shareButton: {
     alignItems: 'center',
-    padding: 10,
+    justifyContent: 'center',
+    paddingVertical: 15,
+    borderRadius: 15,
+    gap: 10,
   },
-  shareButtonText: {
-    fontSize: 12,
+  shareMainButtonText: {
+    color: '#FFF',
+    fontSize: 16,
+    fontWeight: 'bold',
+  },
+  loadingContainer: {
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginVertical: 60,
+    paddingHorizontal: 20,
+  },
+  loadingText: {
+    fontSize: 20,
+    fontWeight: 'bold',
+    color: '#8B4513',
+    marginTop: 30,
+    textAlign: 'center',
+  },
+  loadingSubtext: {
+    fontSize: 14,
     color: '#666',
-    marginTop: 5,
+    marginTop: 10,
+    textAlign: 'center',
   },
   newFortuneButton: {
     backgroundColor: '#8B4513',

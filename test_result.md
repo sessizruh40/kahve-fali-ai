@@ -157,11 +157,14 @@ frontend:
     file: "/app/frontend/app/(tabs)/_layout.tsx"
     stuck_count: 0
     priority: "high"
-    needs_retesting: false
+    needs_retesting: true
     status_history:
       - working: "NA"
         agent: "main"
         comment: "Expo Router ile tab-based navigation kuruldu. İki tab: Fal Bak ve Geçmiş."
+      - working: "NA"
+        agent: "main"
+        comment: "Frontend testi başlatılıyor. Tab navigation'ın çalışmasını ve geçişleri test et."
   
   - task: "Kamera ve galeri ile foto çekme/yükleme"
     implemented: true
@@ -169,11 +172,14 @@ frontend:
     file: "/app/frontend/app/(tabs)/index.tsx"
     stuck_count: 0
     priority: "high"
-    needs_retesting: false
+    needs_retesting: true
     status_history:
       - working: "NA"
         agent: "main"
         comment: "expo-image-picker kullanılarak kamera ve galeri entegrasyonu yapıldı. İzinler app.json'a eklendi. Base64 formatında görsel alınıyor."
+      - working: "NA"
+        agent: "main"
+        comment: "Frontend testi başlatılıyor. Mock görsel ile foto yükleme akışını test et."
   
   - task: "Fal baktırma ve sonuç gösterme"
     implemented: true
@@ -181,11 +187,14 @@ frontend:
     file: "/app/frontend/app/(tabs)/index.tsx"
     stuck_count: 0
     priority: "high"
-    needs_retesting: false
+    needs_retesting: true
     status_history:
       - working: "NA"
         agent: "main"
         comment: "Kullanıcı fotoğraf seçtikten sonra 'Falıma Bak' butonuyla backend'e istek atılıyor ve AI'dan gelen Türkçe fal yorumu güzel bir UI ile gösteriliyor."
+      - working: "NA"
+        agent: "main"
+        comment: "Frontend testi başlatılıyor. Fal baktırma akışını ve sonuç ekranını test et. Loading state'i doğrula."
   
   - task: "Fal paylaşım özellikleri (WhatsApp, Instagram, genel paylaşım)"
     implemented: true
@@ -193,11 +202,14 @@ frontend:
     file: "/app/frontend/app/(tabs)/index.tsx"
     stuck_count: 0
     priority: "medium"
-    needs_retesting: false
+    needs_retesting: true
     status_history:
       - working: "NA"
         agent: "main"
         comment: "expo-sharing ile fal metni paylaşılabiliyor. WhatsApp, Instagram ve genel paylaşım butonları eklendi."
+      - working: "NA"
+        agent: "main"
+        comment: "Frontend testi başlatılıyor. Paylaşım butonlarının görünürlüğünü test et."
   
   - task: "Fal geçmişi listeleme ve detay gösterme"
     implemented: true
@@ -205,11 +217,14 @@ frontend:
     file: "/app/frontend/app/(tabs)/history.tsx"
     stuck_count: 0
     priority: "high"
-    needs_retesting: false
+    needs_retesting: true
     status_history:
       - working: "NA"
         agent: "main"
         comment: "Geçmiş sekmesinde kullanıcının eski falları listeleniyor. Her fal kartında görsel, tarih ve metin var. Genişletme/daraltma özelliği var. Pull-to-refresh ile yenileme yapılabiliyor."
+      - working: "NA"
+        agent: "main"
+        comment: "Frontend testi başlatılıyor. Geçmiş sekmesinin çalışmasını, fal listesini ve expand/collapse özelliklerini test et."
   
   - task: "Fal silme özelliği"
     implemented: true
@@ -217,11 +232,14 @@ frontend:
     file: "/app/frontend/app/(tabs)/history.tsx"
     stuck_count: 0
     priority: "medium"
-    needs_retesting: false
+    needs_retesting: true
     status_history:
       - working: "NA"
         agent: "main"
         comment: "Geçmiş sekmesinde her fal kartında silme butonu var. Kullanıcı onayı alındıktan sonra backend'den fal siliniyor."
+      - working: "NA"
+        agent: "main"
+        comment: "Frontend testi başlatılıyor. Silme butonunu ve onay dialog'unu test et."
 
 metadata:
   created_by: "main_agent"
@@ -238,5 +256,7 @@ test_plan:
 agent_communication:
   - agent: "main"
     message: "Backend tamamen yeniden yazıldı. Emergent LLM Key ile Gemini 2.0 Flash entegrasyonu yapıldı. Kahve fincanı görsellerini analiz edip Türkçe fal yorumu üretiyor. MongoDB'de fallar saklanıyor. Lütfen backend endpoint'lerini test et: 1) POST /api/fortune (base64 görsel gönder, fal al), 2) GET /api/fortunes (tüm falları listele), 3) GET /api/fortunes/{id} (tekil fal getir), 4) DELETE /api/fortunes/{id} (fal sil). Test için gerçek kahve fincanı görseli base64'e çevirip kullan."
+  - agent: "main"
+    message: "Frontend testleri başlatılıyor. Kullanıcı talebi: UI/UX kontrollerini tamamla, tüm ekranların düzgün çalıştığını doğrula. Test edilecekler: 1) Tab navigation (Fal Bak <-> Geçmiş), 2) Mock görsel ile foto yükleme simülasyonu, 3) Fal baktırma akışı ve loading state, 4) Fal sonuç ekranı ve paylaşım butonları, 5) Geçmiş sekmesi - fal listesi, expand/collapse, 6) Silme butonu ve onay dialog. Mobil boyutlarda test et (390x844 - iPhone). Web preview URL: https://kahve-falcilik.preview.emergentagent.com"
   - agent: "testing"
     message: "✅ TÜM BACKEND TESTLER BAŞARILI! Gemini 2.0 Flash AI entegrasyonu mükemmel çalışıyor. Gerçek görsel analizi yaparak 1700+ karakter uzunluğunda structured Türkçe fal yorumları üretiyor (🔮, 📸, ⏮️, ⏸️, ⏭️, 💝, 💼, 🌟 emojili format). MongoDB CRUD operasyonları %100 fonksiyonel. Health check, fortune creation, listing, individual get, delete ve delete verification - hepsi başarılı. Backend hazır, frontend test edilebilir."
