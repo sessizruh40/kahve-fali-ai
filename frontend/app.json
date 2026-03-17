@@ -28,7 +28,7 @@
         "backgroundColor": "#654321"
       },
       "package": "com.kahvefaliai.app",
-      "versionCode": 2,
+      "versionCode": 3,
       "edgeToEdgeEnabled": true,
       "permissions": [
         "android.permission.CAMERA",
