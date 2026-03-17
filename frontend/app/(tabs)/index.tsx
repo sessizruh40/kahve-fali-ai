@@ -153,14 +153,33 @@ export default function FortuneScreen() {
 
       if (!response.ok) {
         const errorData = await response.json();
-        throw new Error(errorData.detail || 'Fal oluşturulamadı');
+        const errorMessage = errorData.detail || 'Fal bakılırken bir sorun oluştu';
+        throw new Error(errorMessage);
       }
 
       const data = await response.json();
       setFortuneResult(data);
     } catch (error: any) {
       console.error('Fortune analysis error:', error);
-      Alert.alert('Hata', error.message || 'Fal bakılırken bir hata oluştu.');
+      
+      // Kullanıcı dostu hata mesajı
+      let userMessage = 'Bir hata oluştu. Lütfen tekrar deneyin.';
+      
+      if (error.message) {
+        userMessage = error.message;
+      } else if (error.toString().includes('Network')) {
+        userMessage = 'İnternet bağlantınızı kontrol edin ve tekrar deneyin.';
+      } else if (error.toString().includes('timeout')) {
+        userMessage = 'İşlem zaman aşımına uğradı. Lütfen tekrar deneyin.';
+      }
+      
+      Alert.alert(
+        'Fal Bakılamadı', 
+        userMessage,
+        [
+          { text: 'Tamam', style: 'default' }
+        ]
+      );
     } finally {
       setLoading(false);
     }

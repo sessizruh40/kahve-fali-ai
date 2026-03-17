@@ -96,7 +96,7 @@ def validate_and_process_image(base64_image: str) -> Image.Image:
         
         # Validate format
         if image.format not in ['JPEG', 'PNG', 'WEBP']:
-            raise ValueError(f"Unsupported image format: {image.format}")
+            raise ValueError(f"Desteklenmeyen görsel formatı: {image.format}. Lütfen JPEG, PNG veya WEBP kullanın.")
         
         # Convert to RGB if needed
         if image.mode != 'RGB':
@@ -107,7 +107,10 @@ def validate_and_process_image(base64_image: str) -> Image.Image:
         
     except Exception as e:
         logger.error(f"Image processing error: {str(e)}")
-        raise HTTPException(status_code=400, detail=f"Geçersiz görsel formatı: {str(e)}")
+        raise HTTPException(
+            status_code=400, 
+            detail="Görsel yüklenirken hata oluştu. Lütfen başka bir fotoğraf deneyin."
+        )
 
 
 async def analyze_fortune_with_gemini(image: Image.Image) -> str:
@@ -202,13 +205,13 @@ async def analyze_fortune_with_gemini(image: Image.Image) -> str:
             if retry_count >= max_retries:
                 raise HTTPException(
                     status_code=500, 
-                    detail=f"Fal analizi sırasında hata oluştu. Lütfen tekrar deneyin."
+                    detail="Fal yorumu oluşturulamadı. Lütfen birkaç saniye sonra tekrar deneyin."
                 )
     
     # If we exhausted retries
     raise HTTPException(
         status_code=500, 
-        detail="Fal analizi tamamlanamadı. Lütfen tekrar deneyin."
+        detail="Fal analizi tamamlanamadı. Lütfen farklı bir fotoğraf deneyin veya birkaç saniye sonra tekrar deneyin."
     )
 
 
