@@ -152,12 +152,35 @@ export default function FortuneScreen() {
       });
 
       if (!response.ok) {
-        const errorData = await response.json();
-        const errorMessage = errorData.detail || 'Fal bakılırken bir sorun oluştu';
+        // Response'u text olarak al (JSON olmayabilir)
+        const responseText = await response.text();
+        let errorMessage = 'Fal bakılırken bir sorun oluştu';
+        
+        try {
+          const errorData = JSON.parse(responseText);
+          errorMessage = errorData.detail || errorMessage;
+        } catch {
+          // JSON değilse text mesajı kullan
+          if (responseText.includes('<!DOCTYPE') || responseText.includes('<html')) {
+            errorMessage = 'Sunucu hatası oluştu. Lütfen birkaç saniye sonra tekrar deneyin.';
+          } else if (responseText) {
+            errorMessage = responseText.substring(0, 100);
+          }
+        }
+        
         throw new Error(errorMessage);
       }
 
-      const data = await response.json();
+      const responseText = await response.text();
+      let data;
+      
+      try {
+        data = JSON.parse(responseText);
+      } catch (parseError) {
+        console.error('JSON parse error:', responseText.substring(0, 200));
+        throw new Error('Fal yorumu oluşturuldu ama format hatası var. Lütfen tekrar deneyin.');
+      }
+      
       setFortuneResult(data);
     } catch (error: any) {
       console.error('Fortune analysis error:', error);
