@@ -315,7 +315,7 @@ export default function FortuneScreen() {
         )}
 
         {/* Butonlar */}
-        {!fortuneResult && (
+        {!fortuneResult && !selectedImage && (
           <View style={styles.buttonContainer}>
             <TouchableOpacity
               style={[styles.button, styles.cameraButton]}
@@ -334,23 +334,19 @@ export default function FortuneScreen() {
               <Ionicons name="images" size={28} color="#FFF" />
               <Text style={styles.buttonText}>Galeriden Seç</Text>
             </TouchableOpacity>
+          </View>
+        )}
 
-            {selectedImage && (
-              <TouchableOpacity
-                style={[styles.button, styles.analyzeButton]}
-                onPress={analyzeFortune}
-                disabled={loading}
-              >
-                {loading ? (
-                  <ActivityIndicator color="#FFF" size="small" />
-                ) : (
-                  <Ionicons name="sparkles" size={28} color="#FFF" />
-                )}
-                <Text style={styles.buttonText}>
-                  {loading ? 'Fal Bakılıyor...' : 'Falıma Bak'}
-                </Text>
-              </TouchableOpacity>
-            )}
+        {/* Fal Bak Butonu - Sadece görsel seçildiğinde */}
+        {selectedImage && !fortuneResult && !loading && (
+          <View style={styles.buttonContainer}>
+            <TouchableOpacity
+              style={[styles.button, styles.analyzeButton]}
+              onPress={analyzeFortune}
+            >
+              <Ionicons name="sparkles" size={28} color="#FFF" />
+              <Text style={styles.buttonText}>Falıma Bak</Text>
+            </TouchableOpacity>
           </View>
         )}
       </ScrollView>
