@@ -126,8 +126,18 @@ async def analyze_fortune_with_gemini(image: Image.Image) -> str:
             # Initialize Gemini model (using stable production model)
             model = genai.GenerativeModel('gemini-2.5-flash')
             
-            # System prompt for Turkish coffee fortune reading
+            # System prompt with coffee cup validation
             prompt = """Sen geleneksel Türk kahve falı yorumcususun. 
+            
+            ⚠️ ÇOK ÖNEMLİ - ÖNCE GÖRSEL KONTROLÜ YAP:
+            1. Bu görselde bir KAHVE FINCANI var mı kontrol et
+            2. Fincan içinde kahve tortusu/kalıntısı var mı kontrol et
+            3. Eğer görsel kahve fincanı DEĞİLSE, kesinlikle şu cevabı ver:
+               "NOT_COFFEE_CUP: Bu görsel bir kahve fincanı değil. Lütfen kahve fincanınızın fotoğrafını yükleyin."
+            4. Eğer fincan içi boşsa veya kahve tortusu yoksa, şu cevabı ver:
+               "EMPTY_CUP: Fincan içinde kahve tortusu görünmüyor. Lütfen kahve içilmiş ve tortusu kalmış bir fincan fotoğrafı yükleyin."
+            5. SADECE gerçek bir kahve fincanı görseli ise fal yorumu yap.
+            
             Fincan içindeki şekilleri dikkatle analiz edip, geleneksel mistik tarzla modern pozitif yaklaşımı harmanlayarak detaylı Türkçe fal yorumları yaparsın.
             
             ÖNEMLİ: Yanıtını SADECE düz metin olarak ver. JSON, kod bloğu veya özel format kullanma.
@@ -165,7 +175,7 @@ async def analyze_fortune_with_gemini(image: Image.Image) -> str:
             🌟 GENEL YORUM:
             [Genel değerlendirme ve tavsiyeler]
             
-            Bu kahve fincanını analiz et ve detaylı bir Türkçe fal yorumu yap."""
+            Bu görseli analiz et. Önce kahve fincanı olup olmadığını kontrol et, sonra fal yorumu yap."""
             
             # Generate fortune reading
             response = model.generate_content([prompt, image])
@@ -176,6 +186,22 @@ async def analyze_fortune_with_gemini(image: Image.Image) -> str:
                 continue
             
             fortune_text = response.text.strip()
+            
+            # Check if image is not a coffee cup
+            if "NOT_COFFEE_CUP:" in fortune_text:
+                logger.warning("Image is not a coffee cup")
+                raise HTTPException(
+                    status_code=400,
+                    detail="Bu görsel bir kahve fincanı değil. Lütfen kahve fincanınızın fotoğrafını yükleyin."
+                )
+            
+            # Check if cup is empty
+            if "EMPTY_CUP:" in fortune_text:
+                logger.warning("Coffee cup is empty")
+                raise HTTPException(
+                    status_code=400,
+                    detail="Fincan içinde kahve tortusu görünmüyor. Lütfen kahve içilmiş ve tortusu kalmış bir fincan fotoğrafı yükleyin."
+                )
             
             # Validate response - make sure it's not JSON or code
             if fortune_text.startswith('{') or fortune_text.startswith('['):
@@ -190,8 +216,8 @@ async def analyze_fortune_with_gemini(image: Image.Image) -> str:
                 if len(lines) > 2:
                     fortune_text = '\n'.join(lines[1:-1]).strip()
             
-            # Make sure we have substantial content
-            if len(fortune_text) < 200:
+            # Make sure we have substantial content (skip check if it's a validation error)
+            if len(fortune_text) < 200 and "NOT_COFFEE_CUP:" not in fortune_text and "EMPTY_CUP:" not in fortune_text:
                 logger.warning(f"Response too short: {len(fortune_text)} chars (attempt {retry_count + 1}/{max_retries})")
                 retry_count += 1
                 continue
