@@ -14,6 +14,7 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import * as ImagePicker from 'expo-image-picker';
+import * as ImageManipulator from 'expo-image-manipulator';
 import { Ionicons } from '@expo/vector-icons';
 import * as Sharing from 'expo-sharing';
 import { useUser } from '../../contexts/UserContext';
@@ -68,6 +69,31 @@ export default function FortuneScreen() {
     outputRange: ['0deg', '360deg'],
   });
 
+  // Image processing - resize and optimize
+  const processImage = async (uri: string): Promise<string> => {
+    try {
+      // Resize to max 1200px width, maintain aspect ratio
+      const manipResult = await ImageManipulator.manipulateAsync(
+        uri,
+        [{ resize: { width: 1200 } }],
+        { 
+          compress: 0.7, 
+          format: ImageManipulator.SaveFormat.JPEG,
+          base64: true 
+        }
+      );
+
+      if (!manipResult.base64) {
+        throw new Error('Base64 conversion failed');
+      }
+
+      return manipResult.base64;
+    } catch (error) {
+      console.error('Image processing error:', error);
+      throw error;
+    }
+  };
+
   // Kamera izni iste
   const requestCameraPermission = async () => {
     const { status } = await ImagePicker.requestCameraPermissionsAsync();
@@ -98,11 +124,12 @@ export default function FortuneScreen() {
         mediaTypes: ImagePicker.MediaTypeOptions.Images,
         allowsEditing: false,
         quality: 0.8,
-        base64: true,
       });
 
-      if (!result.canceled && result.assets[0].base64) {
-        setSelectedImage(result.assets[0].base64);
+      if (!result.canceled && result.assets[0].uri) {
+        // Process image (resize & optimize)
+        const processedBase64 = await processImage(result.assets[0].uri);
+        setSelectedImage(processedBase64);
         setFortuneResult(null);
       }
     } catch (error) {
@@ -121,11 +148,12 @@ export default function FortuneScreen() {
         mediaTypes: ImagePicker.MediaTypeOptions.Images,
         allowsEditing: false,
         quality: 0.8,
-        base64: true,
       });
 
-      if (!result.canceled && result.assets[0].base64) {
-        setSelectedImage(result.assets[0].base64);
+      if (!result.canceled && result.assets[0].uri) {
+        // Process image (resize & optimize)
+        const processedBase64 = await processImage(result.assets[0].uri);
+        setSelectedImage(processedBase64);
         setFortuneResult(null);
       }
     } catch (error) {
