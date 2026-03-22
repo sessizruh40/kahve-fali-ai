@@ -13,6 +13,7 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
+import { useUser } from '../../contexts/UserContext';
 
 const BACKEND_URL = process.env.EXPO_PUBLIC_BACKEND_URL;
 
@@ -24,6 +25,7 @@ interface Fortune {
 }
 
 export default function HistoryScreen() {
+  const { userId, isLoading: userLoading } = useUser();
   const [fortunes, setFortunes] = useState<Fortune[]>([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
@@ -31,8 +33,14 @@ export default function HistoryScreen() {
 
   // Fal geçmişini getir
   const fetchFortunes = async () => {
+    if (!userId) {
+      setLoading(false);
+      setRefreshing(false);
+      return;
+    }
+
     try {
-      const response = await fetch(`${BACKEND_URL}/api/fortunes`);
+      const response = await fetch(`${BACKEND_URL}/api/fortunes?user_id=${userId}`);
       if (!response.ok) throw new Error('Fal geçmişi alınamadı');
       const data = await response.json();
       setFortunes(data);
@@ -46,14 +54,16 @@ export default function HistoryScreen() {
   };
 
   useEffect(() => {
-    fetchFortunes();
-  }, []);
+    if (userId) {
+      fetchFortunes();
+    }
+  }, [userId]);
 
   // Yenileme
   const onRefresh = useCallback(() => {
     setRefreshing(true);
     fetchFortunes();
-  }, []);
+  }, [userId]);
 
   // Falı sil
   const deleteFortune = async (fortuneId: string) => {
@@ -67,7 +77,7 @@ export default function HistoryScreen() {
           style: 'destructive',
           onPress: async () => {
             try {
-              const response = await fetch(`${BACKEND_URL}/api/fortunes/${fortuneId}`, {
+              const response = await fetch(`${BACKEND_URL}/api/fortunes/${fortuneId}?user_id=${userId}`, {
                 method: 'DELETE',
               });
               if (!response.ok) throw new Error('Fal silinemedi');
@@ -169,7 +179,7 @@ export default function HistoryScreen() {
     );
   };
 
-  if (loading) {
+  if (loading || userLoading) {
     return (
       <SafeAreaView style={styles.container}>
         <View style={styles.loadingContainer}>

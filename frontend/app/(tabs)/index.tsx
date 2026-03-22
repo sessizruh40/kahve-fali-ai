@@ -16,10 +16,12 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import * as ImagePicker from 'expo-image-picker';
 import { Ionicons } from '@expo/vector-icons';
 import * as Sharing from 'expo-sharing';
+import { useUser } from '../../contexts/UserContext';
 
 const BACKEND_URL = process.env.EXPO_PUBLIC_BACKEND_URL;
 
 export default function FortuneScreen() {
+  const { userId, isLoading: userLoading } = useUser();
   const [selectedImage, setSelectedImage] = useState<string | null>(null);
   const [fortuneResult, setFortuneResult] = useState<any>(null);
   const [loading, setLoading] = useState(false);
@@ -139,6 +141,11 @@ export default function FortuneScreen() {
       return;
     }
 
+    if (!userId) {
+      Alert.alert('Hata', 'Kullanıcı kimliği yüklenemedi. Lütfen uygulamayı yeniden başlatın.');
+      return;
+    }
+
     setLoading(true);
     try {
       const response = await fetch(`${BACKEND_URL}/api/fortune`, {
@@ -148,6 +155,7 @@ export default function FortuneScreen() {
         },
         body: JSON.stringify({
           image_base64: selectedImage,
+          user_id: userId, // User ID eklendi
         }),
       });
 
