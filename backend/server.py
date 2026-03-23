@@ -56,6 +56,23 @@ logger = logging.getLogger(__name__)
 
 
 # Pydantic Models
+class ImageValidationRequest(BaseModel):
+    """Request model for image validation"""
+    image_base64: str = Field(..., description="Base64 encoded image to validate")
+
+
+class ImageValidationResponse(BaseModel):
+    """Structured response for image validation"""
+    isCoffeeCup: bool = Field(..., description="Is this a coffee cup?")
+    isFortuneCupSuitable: bool = Field(..., description="Is it suitable for fortune reading?")
+    containsCoffeeGrounds: bool = Field(..., description="Can see coffee grounds/residue?")
+    interiorVisible: bool = Field(..., description="Is the interior of cup visible?")
+    imageQualityOk: bool = Field(..., description="Is image quality acceptable?")
+    confidence: float = Field(..., ge=0.0, le=1.0, description="Confidence score 0-1")
+    reason: str = Field(..., description="Brief reason for the decision")
+    rejectionMessage: Optional[str] = Field(None, description="User-friendly rejection message in Turkish")
+
+
 class FortuneRequest(BaseModel):
     """Request model for fortune analysis"""
     image_base64: str = Field(..., description="Base64 encoded coffee cup image")
