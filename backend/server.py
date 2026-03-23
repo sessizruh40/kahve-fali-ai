@@ -17,6 +17,7 @@ import base64
 from io import BytesIO
 from PIL import Image
 import google.generativeai as genai
+import json
 
 # Load environment variables
 ROOT_DIR = Path(__file__).parent
