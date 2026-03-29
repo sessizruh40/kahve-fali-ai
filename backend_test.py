@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """
-Production Backend Testing for Kahve Falı AI
-Tests Google Gemini 2.0 Flash integration and all API endpoints
+Kahve Falı AI Backend Test Suite - Focus on NEW Image Validation
+Tests the new /api/validate endpoint and existing endpoints
+Verifies Gemini API key functionality and Turkish error messages
 """
 
 import requests
