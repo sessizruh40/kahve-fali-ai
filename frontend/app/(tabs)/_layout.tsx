@@ -1,7 +1,15 @@
+import React from 'react';
 import { Tabs } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { Platform } from 'react-native';
 
 export default function TabLayout() {
+  const insets = useSafeAreaInsets();
+  
+  // Calculate bottom padding for Android navigation bar
+  const bottomPadding = Platform.OS === 'android' ? Math.max(insets.bottom, 10) : insets.bottom;
+
   return (
     <Tabs
       screenOptions={{
@@ -9,16 +17,9 @@ export default function TabLayout() {
         tabBarActiveTintColor: '#8B4513',
         tabBarInactiveTintColor: '#666',
         tabBarStyle: {
-          backgroundColor: '#FFF',
-          borderTopWidth: 1,
-          borderTopColor: '#E0E0E0',
-          paddingBottom: 5,
-          paddingTop: 5,
-          height: 60,
-        },
-        tabBarLabelStyle: {
-          fontSize: 12,
-          fontWeight: '600',
+          display: 'none', // Hide tab bar since we only have one tab
+          paddingBottom: bottomPadding,
+          height: 60 + bottomPadding,
         },
       }}
     >
@@ -28,15 +29,6 @@ export default function TabLayout() {
           title: 'Fal Bak',
           tabBarIcon: ({ color, size }) => (
             <Ionicons name="camera" size={size} color={color} />
-          ),
-        }}
-      />
-      <Tabs.Screen
-        name="history"
-        options={{
-          title: 'Geçmiş',
-          tabBarIcon: ({ color, size }) => (
-            <Ionicons name="time" size={size} color={color} />
           ),
         }}
       />

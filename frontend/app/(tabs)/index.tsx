@@ -12,20 +12,23 @@ import {
   Animated,
   Share,
 } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import * as ImagePicker from 'expo-image-picker';
 import * as ImageManipulator from 'expo-image-manipulator';
 import { Ionicons } from '@expo/vector-icons';
-import * as Sharing from 'expo-sharing';
-import { useUser } from '../../contexts/UserContext';
 
 const BACKEND_URL = process.env.EXPO_PUBLIC_BACKEND_URL;
 
+// Validation states
+type ValidationState = 'idle' | 'validating' | 'valid' | 'invalid';
+
 export default function FortuneScreen() {
-  const { userId, isLoading: userLoading } = useUser();
+  const insets = useSafeAreaInsets();
   const [selectedImage, setSelectedImage] = useState<string | null>(null);
   const [fortuneResult, setFortuneResult] = useState<any>(null);
   const [loading, setLoading] = useState(false);
+  const [validationState, setValidationState] = useState<ValidationState>('idle');
+  const [validationMessage, setValidationMessage] = useState<string | null>(null);
   
   // Animasyon değerleri
   const spinValue = useState(new Animated.Value(0))[0];
@@ -33,7 +36,7 @@ export default function FortuneScreen() {
 
   // Fal bakılırken animasyon
   useEffect(() => {
-    if (loading) {
+    if (loading || validationState === 'validating') {
       // Dönme animasyonu
       Animated.loop(
         Animated.timing(spinValue, {
@@ -62,7 +65,7 @@ export default function FortuneScreen() {
       spinValue.setValue(0);
       pulseValue.setValue(1);
     }
-  }, [loading]);
+  }, [loading, validationState]);
 
   const spin = spinValue.interpolate({
     inputRange: [0, 1],
@@ -131,6 +134,8 @@ export default function FortuneScreen() {
         const processedBase64 = await processImage(result.assets[0].uri);
         setSelectedImage(processedBase64);
         setFortuneResult(null);
+        setValidationState('idle');
+        setValidationMessage(null);
       }
     } catch (error) {
       console.error('Camera error:', error);
@@ -155,6 +160,8 @@ export default function FortuneScreen() {
         const processedBase64 = await processImage(result.assets[0].uri);
         setSelectedImage(processedBase64);
         setFortuneResult(null);
+        setValidationState('idle');
+        setValidationMessage(null);
       }
     } catch (error) {
       console.error('Image picker error:', error);
@@ -169,12 +176,10 @@ export default function FortuneScreen() {
       return;
     }
 
-    if (!userId) {
-      Alert.alert('Hata', 'Kullanıcı kimliği yüklenemedi. Lütfen uygulamayı yeniden başlatın.');
-      return;
-    }
-
     setLoading(true);
+    setValidationState('validating');
+    setValidationMessage(null);
+    
     try {
       const response = await fetch(`${BACKEND_URL}/api/fortune`, {
         method: 'POST',
@@ -183,7 +188,6 @@ export default function FortuneScreen() {
         },
         body: JSON.stringify({
           image_base64: selectedImage,
-          user_id: userId, // User ID eklendi
         }),
       });
 
@@ -204,9 +208,18 @@ export default function FortuneScreen() {
           }
         }
         
+        // Check if this is a validation error (400 status)
+        if (response.status === 400) {
+          setValidationState('invalid');
+          setValidationMessage(errorMessage);
+          setLoading(false);
+          return;
+        }
+        
         throw new Error(errorMessage);
       }
 
+      setValidationState('valid');
       const responseText = await response.text();
       let data;
       
@@ -268,19 +281,62 @@ export default function FortuneScreen() {
   const resetFortune = () => {
     setSelectedImage(null);
     setFortuneResult(null);
+    setValidationState('idle');
+    setValidationMessage(null);
   };
 
+  // Bottom padding for Android safe area
+  const bottomPadding = Math.max(insets.bottom, 20);
+
   return (
-    <SafeAreaView style={styles.container}>
-      <ScrollView contentContainerStyle={styles.scrollContent}>
+    <SafeAreaView style={styles.container} edges={['top', 'left', 'right']}>
+      <ScrollView 
+        contentContainerStyle={[
+          styles.scrollContent,
+          { paddingBottom: bottomPadding + 20 }
+        ]}
+        showsVerticalScrollIndicator={false}
+      >
         {/* Header */}
         <View style={styles.header}>
           <Ionicons name="cafe" size={40} color="#8B4513" />
           <Text style={styles.headerTitle}>Kahve Falı AI</Text>
         </View>
 
+        {/* Görsel doğrulama hatası */}
+        {validationState === 'invalid' && validationMessage && (
+          <View style={styles.validationErrorContainer}>
+            <Ionicons name="warning" size={48} color="#FF6B6B" />
+            <Text style={styles.validationErrorTitle}>Görsel Uygun Değil</Text>
+            <Text style={styles.validationErrorText}>{validationMessage}</Text>
+            <TouchableOpacity 
+              style={styles.tryAgainButton}
+              onPress={resetFortune}
+            >
+              <Ionicons name="refresh" size={20} color="#FFF" />
+              <Text style={styles.tryAgainButtonText}>Farklı Fotoğraf Dene</Text>
+            </TouchableOpacity>
+          </View>
+        )}
+
+        {/* Görsel doğrulanıyor animasyonu */}
+        {validationState === 'validating' && (
+          <View style={styles.loadingContainer}>
+            <Animated.View
+              style={{
+                transform: [{ rotate: spin }, { scale: pulseValue }],
+              }}
+            >
+              <Ionicons name="search" size={60} color="#8B4513" />
+            </Animated.View>
+            <Text style={styles.loadingText}>Görsel kontrol ediliyor...</Text>
+            <Text style={styles.loadingSubtext}>Kahve fincanı doğrulanıyor</Text>
+            <ActivityIndicator size="large" color="#8B4513" style={{ marginTop: 20 }} />
+          </View>
+        )}
+
         {/* Fal bakılıyor animasyonu */}
-        {loading && (
+        {loading && validationState !== 'validating' && (
           <View style={styles.loadingContainer}>
             <Animated.View
               style={{
@@ -296,7 +352,7 @@ export default function FortuneScreen() {
         )}
 
         {/* İçerik */}
-        {!selectedImage && !fortuneResult && !loading && (
+        {!selectedImage && !fortuneResult && !loading && validationState !== 'invalid' && (
           <View style={styles.welcomeContainer}>
             <Ionicons name="images" size={80} color="#8B4513" />
             <Text style={styles.welcomeText}>Fincanınızdaki sırları keşfedin</Text>
@@ -305,7 +361,7 @@ export default function FortuneScreen() {
         )}
 
         {/* Seçilen Fotoğraf */}
-        {selectedImage && !fortuneResult && !loading && (
+        {selectedImage && !fortuneResult && !loading && validationState !== 'invalid' && (
           <View style={styles.imagePreviewContainer}>
             <Image
               source={{ uri: `data:image/jpeg;base64,${selectedImage}` }}
@@ -351,8 +407,8 @@ export default function FortuneScreen() {
         )}
 
         {/* Butonlar */}
-        {!fortuneResult && !selectedImage && (
-          <View style={styles.buttonContainer}>
+        {!fortuneResult && !selectedImage && !loading && validationState !== 'invalid' && (
+          <View style={[styles.buttonContainer, { marginBottom: bottomPadding }]}>
             <TouchableOpacity
               style={[styles.button, styles.cameraButton]}
               onPress={takePhoto}
@@ -374,8 +430,8 @@ export default function FortuneScreen() {
         )}
 
         {/* Fal Bak Butonu - Sadece görsel seçildiğinde */}
-        {selectedImage && !fortuneResult && !loading && (
-          <View style={styles.buttonContainer}>
+        {selectedImage && !fortuneResult && !loading && validationState !== 'invalid' && (
+          <View style={[styles.buttonContainer, { marginBottom: bottomPadding }]}>
             <TouchableOpacity
               style={[styles.button, styles.analyzeButton]}
               onPress={analyzeFortune}
@@ -397,6 +453,7 @@ const styles = StyleSheet.create({
   },
   scrollContent: {
     padding: 20,
+    flexGrow: 1,
   },
   header: {
     alignItems: 'center',
@@ -524,6 +581,50 @@ const styles = StyleSheet.create({
     marginTop: 10,
     textAlign: 'center',
   },
+  validationErrorContainer: {
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginVertical: 40,
+    paddingHorizontal: 20,
+    backgroundColor: '#FFF',
+    borderRadius: 20,
+    padding: 30,
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.1,
+    shadowRadius: 8,
+    elevation: 3,
+  },
+  validationErrorTitle: {
+    fontSize: 20,
+    fontWeight: 'bold',
+    color: '#FF6B6B',
+    marginTop: 15,
+    textAlign: 'center',
+  },
+  validationErrorText: {
+    fontSize: 15,
+    color: '#666',
+    marginTop: 10,
+    textAlign: 'center',
+    lineHeight: 22,
+  },
+  tryAgainButton: {
+    backgroundColor: '#8B4513',
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingVertical: 14,
+    paddingHorizontal: 24,
+    borderRadius: 12,
+    gap: 8,
+    marginTop: 20,
+  },
+  tryAgainButtonText: {
+    color: '#FFF',
+    fontSize: 16,
+    fontWeight: 'bold',
+  },
   newFortuneButton: {
     backgroundColor: '#8B4513',
     flexDirection: 'row',
@@ -546,7 +647,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    paddingVertical: 16,
+    paddingVertical: 18,
     borderRadius: 15,
     gap: 10,
     shadowColor: '#000',
@@ -554,6 +655,7 @@ const styles = StyleSheet.create({
     shadowOpacity: 0.2,
     shadowRadius: 4,
     elevation: 3,
+    minHeight: 60,
   },
   cameraButton: {
     backgroundColor: '#FF6B6B',

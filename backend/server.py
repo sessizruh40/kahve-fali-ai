@@ -1,6 +1,7 @@
 """
 Kahve Falı AI - Production Backend
-Google Gemini 2.0 Flash ile Türkçe kahve falı analizi
+Google Gemini 2.5 Flash ile Türkçe kahve falı analizi
+Strict JSON validation for coffee cup images
 """
 from fastapi import FastAPI, APIRouter, HTTPException
 from dotenv import load_dotenv
@@ -41,7 +42,7 @@ db = client[DB_NAME]
 # Create the main app
 app = FastAPI(
     title="Kahve Falı AI API",
-    description="Google Gemini 2.0 Flash ile Türkçe kahve falı analizi",
+    description="Google Gemini 2.5 Flash ile Türkçe kahve falı analizi",
     version="1.0.0"
 )
 
@@ -57,13 +58,8 @@ logger = logging.getLogger(__name__)
 
 
 # Pydantic Models
-class ImageValidationRequest(BaseModel):
-    """Request model for image validation"""
-    image_base64: str = Field(..., description="Base64 encoded image to validate")
-
-
-class ImageValidationResponse(BaseModel):
-    """Structured response for image validation"""
+class ImageValidationResult(BaseModel):
+    """Structured response for image validation from Gemini"""
     isCoffeeCup: bool = Field(..., description="Is this a coffee cup?")
     isFortuneCupSuitable: bool = Field(..., description="Is it suitable for fortune reading?")
     containsCoffeeGrounds: bool = Field(..., description="Can see coffee grounds/residue?")
@@ -74,6 +70,17 @@ class ImageValidationResponse(BaseModel):
     rejectionMessage: Optional[str] = Field(None, description="User-friendly rejection message in Turkish")
 
 
+class ImageValidationRequest(BaseModel):
+    """Request model for image validation"""
+    image_base64: str = Field(..., description="Base64 encoded image to validate")
+
+
+class ImageValidationResponse(BaseModel):
+    """Response model for validation endpoint"""
+    isValid: bool
+    validation: ImageValidationResult
+
+
 class FortuneRequest(BaseModel):
     """Request model for fortune analysis"""
     image_base64: str = Field(..., description="Base64 encoded coffee cup image")
@@ -81,14 +88,6 @@ class FortuneRequest(BaseModel):
     
 class FortuneResponse(BaseModel):
     """Response model for fortune analysis"""
-    id: str
-    fortune_text: str
-    image_base64: str
-    created_at: datetime
-    
-    
-class FortuneHistory(BaseModel):
-    """Fortune history model"""
     id: str
     fortune_text: str
     image_base64: str
@@ -131,6 +130,121 @@ def validate_and_process_image(base64_image: str) -> Image.Image:
         )
 
 
+async def validate_coffee_cup_image(image: Image.Image) -> ImageValidationResult:
+    """
+    Validate if the image is a valid coffee cup for fortune reading
+    Uses Gemini with structured JSON output
+    """
+    try:
+        model = genai.GenerativeModel('gemini-2.5-flash')
+        
+        validation_prompt = """Sen bir görsel doğrulama sistemisin. Bu görseli analiz et ve Türk kahve falı için uygun olup olmadığını değerlendir.
+
+KRİTİK KONTROLLER:
+1. Bu görsel bir KAHVE FİNCANI mı? (Sadece kahve fincanı kabul edilir - çay bardağı, kupa, tabak vs. kabul edilmez)
+2. Fincanın İÇ KISMI görünüyor mu? (Dışarıdan fincan fotoğrafı kabul edilmez)
+3. Fincan içinde KAHVE TORTUSU/TELVE var mı? (Boş fincan kabul edilmez)
+4. Görsel kalitesi yeterli mi? (Bulanık, çok karanlık, çok parlak olmayan)
+5. Bu görsel fal bakımı için uygun mu?
+
+RED SEBEPLERİ (bunlardan biri varsa reddet):
+- Selfie, portre veya insan fotoğrafı
+- Manzara, doğa fotoğrafı
+- Yemek fotoğrafı (kahve fincanı hariç)
+- Belge, ekran görüntüsü
+- Boş fincan (tortu yok)
+- Fincanın sadece dışı görünüyor
+- Başka bir içecek (çay, su vs.)
+- Çok bulanık veya karanlık görsel
+
+YANITI KESİNLİKLE AŞAĞIDAKİ JSON FORMATINDA VER:
+{
+  "isCoffeeCup": true/false,
+  "isFortuneCupSuitable": true/false,
+  "containsCoffeeGrounds": true/false,
+  "interiorVisible": true/false,
+  "imageQualityOk": true/false,
+  "confidence": 0.0-1.0,
+  "reason": "Kısa açıklama",
+  "rejectionMessage": "Türkçe kullanıcı dostu red mesajı veya null"
+}
+
+ÖRNEK RED MESAJLARI:
+- "Bu görsel bir kahve fincanı değil. Lütfen Türk kahvesi içilmiş bir fincanın fotoğrafını yükleyin."
+- "Fincanın içi görünmüyor. Lütfen fincanın içini yukarıdan çekin."
+- "Fincanda kahve tortusu görünmüyor. Lütfen kahve içilmiş ve tortusu kalmış bir fincan fotoğrafı yükleyin."
+- "Görsel kalitesi yetersiz. Lütfen daha net bir fotoğraf çekin."
+
+SADECE JSON DÖNDÜR, BAŞKA HİÇBİR ŞEY YAZMA."""
+
+        response = model.generate_content([validation_prompt, image])
+        
+        if not response or not response.text:
+            logger.error("Empty response from Gemini validation")
+            # Return a default failed validation
+            return ImageValidationResult(
+                isCoffeeCup=False,
+                isFortuneCupSuitable=False,
+                containsCoffeeGrounds=False,
+                interiorVisible=False,
+                imageQualityOk=False,
+                confidence=0.0,
+                reason="Görsel doğrulama başarısız",
+                rejectionMessage="Görsel doğrulanamadı. Lütfen tekrar deneyin."
+            )
+        
+        # Parse JSON response
+        response_text = response.text.strip()
+        
+        # Remove markdown code blocks if present
+        if response_text.startswith('```'):
+            lines = response_text.split('\n')
+            # Remove first and last lines (```json and ```)
+            response_text = '\n'.join(lines[1:-1] if lines[-1] == '```' else lines[1:])
+        
+        logger.info(f"Validation response: {response_text[:200]}")
+        
+        try:
+            validation_data = json.loads(response_text)
+            return ImageValidationResult(**validation_data)
+        except json.JSONDecodeError as je:
+            logger.error(f"JSON parse error: {je}, response: {response_text[:300]}")
+            # Try to extract JSON from response
+            import re
+            json_match = re.search(r'\{[^{}]*\}', response_text, re.DOTALL)
+            if json_match:
+                try:
+                    validation_data = json.loads(json_match.group())
+                    return ImageValidationResult(**validation_data)
+                except:
+                    pass
+            
+            # Return default failed validation
+            return ImageValidationResult(
+                isCoffeeCup=False,
+                isFortuneCupSuitable=False,
+                containsCoffeeGrounds=False,
+                interiorVisible=False,
+                imageQualityOk=False,
+                confidence=0.0,
+                reason="JSON ayrıştırma hatası",
+                rejectionMessage="Görsel analiz edilemedi. Lütfen farklı bir fotoğraf deneyin."
+            )
+            
+    except Exception as e:
+        logger.error(f"Validation error: {str(e)}")
+        return ImageValidationResult(
+            isCoffeeCup=False,
+            isFortuneCupSuitable=False,
+            containsCoffeeGrounds=False,
+            interiorVisible=False,
+            imageQualityOk=False,
+            confidence=0.0,
+            reason=f"Doğrulama hatası: {str(e)}",
+            rejectionMessage="Görsel doğrulanırken bir hata oluştu. Lütfen tekrar deneyin."
+        )
+
+
 async def analyze_fortune_with_gemini(image: Image.Image) -> str:
     """
     Analyze coffee cup image with Gemini 2.5 Flash
@@ -144,56 +258,45 @@ async def analyze_fortune_with_gemini(image: Image.Image) -> str:
             # Initialize Gemini model (using stable production model)
             model = genai.GenerativeModel('gemini-2.5-flash')
             
-            # System prompt with coffee cup validation
-            prompt = """Sen geleneksel Türk kahve falı yorumcususun. 
+            # Fortune telling prompt (no validation needed here, already validated)
+            prompt = """Sen geleneksel Türk kahve falı yorumcususun. Fincan içindeki şekilleri dikkatle analiz edip, geleneksel mistik tarzla modern pozitif yaklaşımı harmanlayarak detaylı Türkçe fal yorumları yaparsın.
             
-            ⚠️ ÇOK ÖNEMLİ - ÖNCE GÖRSEL KONTROLÜ YAP:
-            1. Bu görselde bir KAHVE FINCANI var mı kontrol et
-            2. Fincan içinde kahve tortusu/kalıntısı var mı kontrol et
-            3. Eğer görsel kahve fincanı DEĞİLSE, kesinlikle şu cevabı ver:
-               "NOT_COFFEE_CUP: Bu görsel bir kahve fincanı değil. Lütfen kahve fincanınızın fotoğrafını yükleyin."
-            4. Eğer fincan içi boşsa veya kahve tortusu yoksa, şu cevabı ver:
-               "EMPTY_CUP: Fincan içinde kahve tortusu görünmüyor. Lütfen kahve içilmiş ve tortusu kalmış bir fincan fotoğrafı yükleyin."
-            5. SADECE gerçek bir kahve fincanı görseli ise fal yorumu yap.
-            
-            Fincan içindeki şekilleri dikkatle analiz edip, geleneksel mistik tarzla modern pozitif yaklaşımı harmanlayarak detaylı Türkçe fal yorumları yaparsın.
-            
-            ÖNEMLİ: Yanıtını SADECE düz metin olarak ver. JSON, kod bloğu veya özel format kullanma.
-            
-            Yorum yaparken:
-            - Fincan içindeki şekilleri detaylıca tanımla (kuş, kalp, çiçek, yol, vb.)
-            - Her şeklin geleneksel anlamını açıkla
-            - Geçmiş, şimdi ve gelecek ile ilgili yorumlar yap
-            - Aşk, iş, sağlık, aile konularında yorumlar ekle
-            - Pozitif ve umut verici bir ton kullan
-            - Türkçe karakterleri doğru kullan (ş, ğ, ı, ö, ü, ç)
-            
-            Yanıtını şu formatta ver:
-            
-            🔮 KAHVE FALI YORUMU
-            
-            📸 FİNCAN ANALİZİ:
-            [Fincan içinde gördüğün şekilleri detaylı anlat]
-            
-            ⏮️ GEÇMİŞ:
-            [Geçmişle ilgili yorumlar]
-            
-            ⏸️ ŞİMDİ:
-            [Şimdiki zamanla ilgili yorumlar]
-            
-            ⏭️ GELECEK:
-            [Gelecekle ilgili yorumlar]
-            
-            💝 AŞIK VE İLİŞKİLER:
-            [Aşk hayatı ile ilgili yorumlar]
-            
-            💼 İŞ VE KARİYER:
-            [İş hayatı ile ilgili yorumlar]
-            
-            🌟 GENEL YORUM:
-            [Genel değerlendirme ve tavsiyeler]
-            
-            Bu görseli analiz et. Önce kahve fincanı olup olmadığını kontrol et, sonra fal yorumu yap."""
+ÖNEMLİ: Yanıtını SADECE düz metin olarak ver. JSON, kod bloğu veya özel format kullanma.
+
+Yorum yaparken:
+- Fincan içindeki şekilleri detaylıca tanımla (kuş, kalp, çiçek, yol, vb.)
+- Her şeklin geleneksel anlamını açıkla
+- Geçmiş, şimdi ve gelecek ile ilgili yorumlar yap
+- Aşk, iş, sağlık, aile konularında yorumlar ekle
+- Pozitif ve umut verici bir ton kullan
+- Türkçe karakterleri doğru kullan (ş, ğ, ı, ö, ü, ç)
+
+Yanıtını şu formatta ver:
+
+🔮 KAHVE FALI YORUMU
+
+📸 FİNCAN ANALİZİ:
+[Fincan içinde gördüğün şekilleri detaylı anlat]
+
+⏮️ GEÇMİŞ:
+[Geçmişle ilgili yorumlar]
+
+⏸️ ŞİMDİ:
+[Şimdiki zamanla ilgili yorumlar]
+
+⏭️ GELECEK:
+[Gelecekle ilgili yorumlar]
+
+💝 AŞK VE İLİŞKİLER:
+[Aşk hayatı ile ilgili yorumlar]
+
+💼 İŞ VE KARİYER:
+[İş hayatı ile ilgili yorumlar]
+
+🌟 GENEL YORUM:
+[Genel değerlendirme ve tavsiyeler]
+
+Bu kahve fincanını analiz et ve detaylı fal yorumu yap."""
             
             # Generate fortune reading
             response = model.generate_content([prompt, image])
@@ -204,22 +307,6 @@ async def analyze_fortune_with_gemini(image: Image.Image) -> str:
                 continue
             
             fortune_text = response.text.strip()
-            
-            # Check if image is not a coffee cup
-            if "NOT_COFFEE_CUP:" in fortune_text:
-                logger.warning("Image is not a coffee cup")
-                raise HTTPException(
-                    status_code=400,
-                    detail="Bu görsel bir kahve fincanı değil. Lütfen kahve fincanınızın fotoğrafını yükleyin."
-                )
-            
-            # Check if cup is empty
-            if "EMPTY_CUP:" in fortune_text:
-                logger.warning("Coffee cup is empty")
-                raise HTTPException(
-                    status_code=400,
-                    detail="Fincan içinde kahve tortusu görünmüyor. Lütfen kahve içilmiş ve tortusu kalmış bir fincan fotoğrafı yükleyin."
-                )
             
             # Validate response - make sure it's not JSON or code
             if fortune_text.startswith('{') or fortune_text.startswith('['):
@@ -234,8 +321,8 @@ async def analyze_fortune_with_gemini(image: Image.Image) -> str:
                 if len(lines) > 2:
                     fortune_text = '\n'.join(lines[1:-1]).strip()
             
-            # Make sure we have substantial content (skip check if it's a validation error)
-            if len(fortune_text) < 200 and "NOT_COFFEE_CUP:" not in fortune_text and "EMPTY_CUP:" not in fortune_text:
+            # Make sure we have substantial content
+            if len(fortune_text) < 200:
                 logger.warning(f"Response too short: {len(fortune_text)} chars (attempt {retry_count + 1}/{max_retries})")
                 retry_count += 1
                 continue
@@ -270,10 +357,56 @@ async def root():
     }
 
 
+@api_router.post("/validate", response_model=ImageValidationResponse)
+async def validate_image(request: ImageValidationRequest):
+    """
+    Validate if the image is suitable for coffee cup fortune reading
+    
+    - **image_base64**: Base64 encoded image to validate
+    
+    Returns validation result with detailed feedback
+    """
+    try:
+        logger.info("Image validation request received")
+        
+        # Process image
+        image = validate_and_process_image(request.image_base64)
+        
+        # Validate with Gemini
+        validation_result = await validate_coffee_cup_image(image)
+        
+        # Determine if valid for fortune reading
+        is_valid = (
+            validation_result.isCoffeeCup and
+            validation_result.isFortuneCupSuitable and
+            validation_result.containsCoffeeGrounds and
+            validation_result.interiorVisible and
+            validation_result.imageQualityOk and
+            validation_result.confidence >= 0.6
+        )
+        
+        logger.info(f"Validation result: isValid={is_valid}, confidence={validation_result.confidence}")
+        
+        return ImageValidationResponse(
+            isValid=is_valid,
+            validation=validation_result
+        )
+        
+    except HTTPException:
+        raise
+    except Exception as e:
+        logger.error(f"Validation error: {str(e)}")
+        raise HTTPException(
+            status_code=500,
+            detail=f"Görsel doğrulanırken hata: {str(e)}"
+        )
+
+
 @api_router.post("/fortune", response_model=FortuneResponse)
 async def create_fortune(request: FortuneRequest):
     """
     Analyze coffee cup image and generate Turkish fortune reading
+    Includes automatic validation step
     
     - **image_base64**: Base64 encoded coffee cup image (JPEG/PNG/WEBP)
     
@@ -284,6 +417,27 @@ async def create_fortune(request: FortuneRequest):
         
         # Validate and process image
         image = validate_and_process_image(request.image_base64)
+        
+        # First validate the image
+        validation_result = await validate_coffee_cup_image(image)
+        
+        # Check if valid for fortune reading
+        is_valid = (
+            validation_result.isCoffeeCup and
+            validation_result.isFortuneCupSuitable and
+            validation_result.containsCoffeeGrounds and
+            validation_result.interiorVisible and
+            validation_result.imageQualityOk and
+            validation_result.confidence >= 0.6
+        )
+        
+        if not is_valid:
+            # Return the rejection message
+            rejection_msg = validation_result.rejectionMessage or "Bu görsel kahve falı için uygun değil. Lütfen kahve içilmiş bir fincanın iç kısmının fotoğrafını yükleyin."
+            raise HTTPException(
+                status_code=400,
+                detail=rejection_msg
+            )
         
         # Analyze with Gemini
         fortune_text = await analyze_fortune_with_gemini(image)
@@ -310,76 +464,6 @@ async def create_fortune(request: FortuneRequest):
         raise HTTPException(
             status_code=500, 
             detail=f"Fal oluşturulurken hata: {str(e)}"
-        )
-
-
-@api_router.get("/fortunes", response_model=List[FortuneHistory])
-async def get_fortune_history():
-    """
-    Get fortune history (last 20 readings)
-    
-    Returns list of fortune readings sorted by date (newest first)
-    """
-    try:
-        fortunes = await db.fortunes.find().sort("created_at", -1).limit(20).to_list(20)
-        logger.info(f"Fortune history retrieved: {len(fortunes)} items")
-        return [FortuneHistory(**fortune) for fortune in fortunes]
-        
-    except Exception as e:
-        logger.error(f"Error fetching fortune history: {str(e)}")
-        raise HTTPException(
-            status_code=500, 
-            detail=f"Fal geçmişi alınırken hata: {str(e)}"
-        )
-
-
-@api_router.get("/fortunes/{fortune_id}", response_model=FortuneResponse)
-async def get_fortune_by_id(fortune_id: str):
-    """
-    Get specific fortune reading by ID
-    
-    - **fortune_id**: UUID of the fortune reading
-    """
-    try:
-        fortune = await db.fortunes.find_one({"id": fortune_id})
-        if not fortune:
-            raise HTTPException(status_code=404, detail="Fal bulunamadı")
-        
-        logger.info(f"Fortune retrieved: {fortune_id}")
-        return FortuneResponse(**fortune)
-        
-    except HTTPException:
-        raise
-    except Exception as e:
-        logger.error(f"Error fetching fortune: {str(e)}")
-        raise HTTPException(
-            status_code=500, 
-            detail=f"Fal alınırken hata: {str(e)}"
-        )
-
-
-@api_router.delete("/fortunes/{fortune_id}")
-async def delete_fortune(fortune_id: str):
-    """
-    Delete specific fortune reading
-    
-    - **fortune_id**: UUID of the fortune reading to delete
-    """
-    try:
-        result = await db.fortunes.delete_one({"id": fortune_id})
-        if result.deleted_count == 0:
-            raise HTTPException(status_code=404, detail="Fal bulunamadı")
-        
-        logger.info(f"Fortune deleted: {fortune_id}")
-        return {"message": "Fal başarıyla silindi", "id": fortune_id}
-        
-    except HTTPException:
-        raise
-    except Exception as e:
-        logger.error(f"Error deleting fortune: {str(e)}")
-        raise HTTPException(
-            status_code=500, 
-            detail=f"Fal silinirken hata: {str(e)}"
         )
 
 
