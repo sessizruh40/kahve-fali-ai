@@ -133,31 +133,60 @@ def validate_and_process_image(base64_image: str) -> Image.Image:
 async def validate_coffee_cup_image(image: Image.Image) -> ImageValidationResult:
     """
     Validate if the image is a valid coffee cup for fortune reading
-    Uses Gemini with structured JSON output
+    Uses Gemini with structured JSON output - optimized for lower false negatives
     """
     try:
         model = genai.GenerativeModel('gemini-2.5-flash')
         
         validation_prompt = """Sen bir görsel doğrulama sistemisin. Bu görseli analiz et ve Türk kahve falı için uygun olup olmadığını değerlendir.
 
-KRİTİK KONTROLLER:
-1. Bu görsel bir KAHVE FİNCANI mı? (Sadece kahve fincanı kabul edilir - çay bardağı, kupa, tabak vs. kabul edilmez)
-2. Fincanın İÇ KISMI görünüyor mu? (Dışarıdan fincan fotoğrafı kabul edilmez)
-3. Fincan içinde KAHVE TORTUSU/TELVE var mı? (Boş fincan kabul edilmez)
-4. Görsel kalitesi yeterli mi? (Bulanık, çok karanlık, çok parlak olmayan)
-5. Bu görsel fal bakımı için uygun mu?
+ÖNEMLİ: Gerçek kahve fincanı görsellerini KABUL ETMEYE öncelik ver. Sadece kesinlikle alakasız görselleri reddet.
 
-RED SEBEPLERİ (bunlardan biri varsa reddet):
-- Selfie, portre veya insan fotoğrafı
-- Manzara, doğa fotoğrafı
-- Yemek fotoğrafı (kahve fincanı hariç)
-- Belge, ekran görüntüsü
-- Boş fincan (tortu yok)
-- Fincanın sadece dışı görünüyor
-- Başka bir içecek (çay, su vs.)
-- Çok bulanık veya karanlık görsel
+DEĞERLENDİRME KRİTERLERİ:
 
-YANITI KESİNLİKLE AŞAĞIDAKİ JSON FORMATINDA VER:
+1. isCoffeeCup: Görselde bir kahve fincanı veya Türk kahvesi fincanı var mı?
+   - Fincan, espresso bardağı, Türk kahvesi fincanı = true
+   - Çay bardağı, su bardağı, kupa = belirsizse bile fincan gibi görünüyorsa true ver
+   
+2. interiorVisible: Fincanın iç kısmı en azından kısmen görünüyor mu?
+   - Yukarıdan, yandan açılı veya kısmen görünüyorsa = true
+   - Tamamen dışarıdan çekilmiş, içi hiç görünmüyorsa = false
+
+3. containsCoffeeGrounds: Kahve tortusu/telve izleri var mı?
+   - Az, orta veya çok telve görünüyorsa = true
+   - Hafif lekeler veya kalıntılar bile = true
+   - Fincan tamamen temiz ve boş = false
+
+4. imageQualityOk: Görsel fal yorumu için yeterince anlaşılır mı?
+   - Normal kalite, hafif bulanık, düşük ışık = true (tolere et)
+   - Tamamen karanlık veya aşırı bulanık = false
+
+5. isFortuneCupSuitable: Genel olarak fal bakmaya uygun mu?
+   - Fincan + biraz telve görünüyorsa = true
+   - Şüpheliysen kullanıcı lehine karar ver = true
+
+SADECE BUNLARI KESİNLİKLE REDDET:
+- İnsan yüzü, selfie, portre fotoğrafları
+- Manzara, doğa, hayvan fotoğrafları
+- Yemek tabağı, pizza, hamburger vs.
+- Belge, ekran görüntüsü, yazı
+- Tamamen siyah veya beyaz görsel
+- Araba, bina, nesne (fincan dışı)
+
+TOLERANSLI OL:
+- Açı farklı olsa bile fincan görünüyorsa KABUL ET
+- Telve az görünse bile KABUL ET
+- Işık düşük olsa bile anlaşılıyorsa KABUL ET
+- Fincan kenarları görünmese bile iç kısım görünüyorsa KABUL ET
+
+CONFIDENCE PUANLAMASI:
+- 0.9-1.0: Mükemmel kahve fincanı, net telve
+- 0.7-0.9: İyi fincan görseli, telve görünüyor
+- 0.5-0.7: Kabul edilebilir, fincan ve biraz telve var
+- 0.3-0.5: Belirsiz ama muhtemelen fincan
+- 0.0-0.3: Kesinlikle kahve fincanı değil
+
+JSON FORMATI:
 {
   "isCoffeeCup": true/false,
   "isFortuneCupSuitable": true/false,
@@ -166,16 +195,14 @@ YANITI KESİNLİKLE AŞAĞIDAKİ JSON FORMATINDA VER:
   "imageQualityOk": true/false,
   "confidence": 0.0-1.0,
   "reason": "Kısa açıklama",
-  "rejectionMessage": "Türkçe kullanıcı dostu red mesajı veya null"
+  "rejectionMessage": "Sadece red durumunda Türkçe mesaj, aksi halde null"
 }
 
-ÖRNEK RED MESAJLARI:
+RED MESAJI ÖRNEKLER (sadece gerçekten red gerekiyorsa):
 - "Bu görsel bir kahve fincanı değil. Lütfen Türk kahvesi içilmiş bir fincanın fotoğrafını yükleyin."
-- "Fincanın içi görünmüyor. Lütfen fincanın içini yukarıdan çekin."
-- "Fincanda kahve tortusu görünmüyor. Lütfen kahve içilmiş ve tortusu kalmış bir fincan fotoğrafı yükleyin."
-- "Görsel kalitesi yetersiz. Lütfen daha net bir fotoğraf çekin."
+- "Fincanın içi görünmüyor. Lütfen fincanın içini görecek şekilde çekin."
 
-SADECE JSON DÖNDÜR, BAŞKA HİÇBİR ŞEY YAZMA."""
+SADECE JSON DÖNDÜR."""
 
         response = model.generate_content([validation_prompt, image])
         
@@ -375,17 +402,38 @@ async def validate_image(request: ImageValidationRequest):
         # Validate with Gemini
         validation_result = await validate_coffee_cup_image(image)
         
-        # Determine if valid for fortune reading
+        # Determine if valid for fortune reading - RELAXED VALIDATION
+        # Use weighted scoring instead of strict AND conditions
+        score = 0
+        max_score = 5
+        
+        # Primary condition: Must be a coffee cup (weight: 2)
+        if validation_result.isCoffeeCup:
+            score += 2
+        
+        # Secondary conditions (weight: 1 each)
+        if validation_result.interiorVisible:
+            score += 1
+        if validation_result.containsCoffeeGrounds:
+            score += 1
+        if validation_result.imageQualityOk:
+            score += 0.5
+        if validation_result.isFortuneCupSuitable:
+            score += 0.5
+        
+        # Confidence boost
+        if validation_result.confidence >= 0.5:
+            score += 0.5
+        
+        # Valid if: coffee cup detected AND score >= 3 (out of 5.5 possible)
+        # OR confidence is very high (>= 0.7) and it looks like a cup
         is_valid = (
-            validation_result.isCoffeeCup and
-            validation_result.isFortuneCupSuitable and
-            validation_result.containsCoffeeGrounds and
-            validation_result.interiorVisible and
-            validation_result.imageQualityOk and
-            validation_result.confidence >= 0.6
+            (validation_result.isCoffeeCup and score >= 3) or
+            (validation_result.isCoffeeCup and validation_result.confidence >= 0.7) or
+            (validation_result.isFortuneCupSuitable and validation_result.confidence >= 0.6)
         )
         
-        logger.info(f"Validation result: isValid={is_valid}, confidence={validation_result.confidence}")
+        logger.info(f"Validation result: isValid={is_valid}, score={score}/{max_score}, confidence={validation_result.confidence}")
         
         return ImageValidationResponse(
             isValid=is_valid,
@@ -421,15 +469,37 @@ async def create_fortune(request: FortuneRequest):
         # First validate the image
         validation_result = await validate_coffee_cup_image(image)
         
-        # Check if valid for fortune reading
+        # Check if valid for fortune reading - RELAXED VALIDATION
+        # Use weighted scoring instead of strict AND conditions
+        score = 0
+        
+        # Primary condition: Must be a coffee cup (weight: 2)
+        if validation_result.isCoffeeCup:
+            score += 2
+        
+        # Secondary conditions (weight: 1 each)
+        if validation_result.interiorVisible:
+            score += 1
+        if validation_result.containsCoffeeGrounds:
+            score += 1
+        if validation_result.imageQualityOk:
+            score += 0.5
+        if validation_result.isFortuneCupSuitable:
+            score += 0.5
+        
+        # Confidence boost
+        if validation_result.confidence >= 0.5:
+            score += 0.5
+        
+        # Valid if: coffee cup detected AND score >= 3
+        # OR confidence is very high (>= 0.7) and it looks like a cup
         is_valid = (
-            validation_result.isCoffeeCup and
-            validation_result.isFortuneCupSuitable and
-            validation_result.containsCoffeeGrounds and
-            validation_result.interiorVisible and
-            validation_result.imageQualityOk and
-            validation_result.confidence >= 0.6
+            (validation_result.isCoffeeCup and score >= 3) or
+            (validation_result.isCoffeeCup and validation_result.confidence >= 0.7) or
+            (validation_result.isFortuneCupSuitable and validation_result.confidence >= 0.6)
         )
+        
+        logger.info(f"Fortune validation: isValid={is_valid}, score={score}, confidence={validation_result.confidence}")
         
         if not is_valid:
             # Return the rejection message
